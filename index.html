@@ -1283,13 +1283,67 @@ function licCheck(){
   document.getElementById('lic').classList.add('open');
 }
 function activationHtml(id){
-  return`<div class="card soft"><p class="nm">1️⃣ رمز جهازك</p><div class="code notr">${devFmt()}</div>
+  return`${payHtml()}<p class="mut" style="text-align:center;margin:6px 0 10px">— أو التفعيل برمز عبر واتساب —</p><div class="card soft"><p class="nm">1️⃣ رمز جهازك</p><div class="code notr">${devFmt()}</div>
   <div class="btns"><button class="btn b-l" onclick="copyDev()">📋 نسخ</button><button class="btn b-w" onclick="askActivation()">💬 اطلب التفعيل عبر واتساب</button></div></div>
   <div class="card soft"><p class="nm">2️⃣ اكتب رمز التفعيل</p><p class="mut">رمز من رقمين يصلك على واتساب بعد الدفع.</p>
   <input id="${id}" class="bigin" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="00" maxlength="120">
   <button class="btn b-l full" onclick="pasteCode('${id}')">📋 لصق الرمز المنسوخ</button>
   <button class="btn b-g full big" onclick="doActivate('${id}')">🔓 تفعيل التطبيق</button></div>`;
 }
+/* ========== الدفع الإلكتروني (Dodo + PayPal) والتفعيل التلقائي ========== */
+const PAY_API='https://amlaki-api.waeldahshan.workers.dev',PAY_PRICE='50$';
+let payTimer=null,payBusy=false;
+function payHtml(){
+  const w=LIC.payWait&&LIC.payWait.n===licReqN();
+  return`<div class="card soft"><p class="nm">💳 اشترك الآن واحصل على التفعيل فوراً</p>
+  <p><b>${PAY_PRICE}</b> لسنة كاملة — يتفعّل التطبيق تلقائياً بعد الدفع مباشرة.</p>
+  <button class="btn b-g full big" onclick="payStart('dodo')">💳 الدفع بالبطاقة البنكية</button>
+  <button class="btn b-l full" onclick="payStart('paypal')">🅿️ الدفع عبر PayPal</button>
+  ${w?`<p class="mut" style="margin-top:8px">⏳ بانتظار تأكيد الدفع... إن أكملت الدفع اضغط:</p><button class="btn b-l full" onclick="payCheck(true)">🔄 تحقّق من الدفع الآن</button>`:''}</div>`;
+}
+async function payStart(provider){
+  if(payBusy)return;
+  if(!navigator.onLine){toast('تحتاج اتصالاً بالإنترنت للدفع');return}
+  payBusy=true;toast('⏳ جارٍ فتح صفحة الدفع...');
+  try{
+    const n=licReqN();
+    const r=await fetch(PAY_API+'/api/pay/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({dev:LIC.dev,n,provider})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.url)throw new Error(j.error||'pay');
+    LIC.payWait={n,t:Date.now(),p:provider};licSave();
+    openExt(j.url);
+    toast('أكمل الدفع ثم ارجع إلى التطبيق — سيتفعّل تلقائياً');
+    payWatch();
+    if(document.getElementById('lic').classList.contains('open'))licCheck();
+  }catch(e){toast('تعذّر فتح صفحة الدفع — حاول لاحقاً أو فعّل عبر واتساب')}
+  payBusy=false;
+}
+function payWatch(){
+  if(payTimer)clearInterval(payTimer);
+  const t0=Date.now();
+  payTimer=setInterval(()=>{if(!LIC.payWait||Date.now()-t0>30*60000){clearInterval(payTimer);payTimer=null;return}if(!document.hidden)payCheck()},5000);
+}
+async function payCheck(manual){
+  const w=LIC.payWait;if(!w)return;
+  if(Date.now()-w.t>3*864e5||w.n!==licReqN()){delete LIC.payWait;licSave();return}
+  if(!navigator.onLine){if(manual)toast('لا يوجد اتصال بالإنترنت');return}
+  try{
+    const r=await fetch(PAY_API+'/api/pay/status?dev='+encodeURIComponent(LIC.dev)+'&n='+w.n,{cache:'no-store'});
+    const j=await r.json();
+    if(j.paid&&j.code){
+      const exp=await licVerify(j.code);
+      if(!exp||exp==='USED'){if(manual)toast('تعذّر التفعيل — تواصل معنا عبر واتساب');return}
+      LIC.tn=w.n;LIC.exp=exp;LIC.code=j.code;LIC.actDate=today();LIC.paidBy=j.provider||'';LIC.bad=0;LIC.locks=0;delete LIC.lockUntil;delete LIC.payWait;licSave();
+      if(payTimer){clearInterval(payTimer);payTimer=null}
+      document.getElementById('lic').classList.remove('open');
+      if(document.getElementById('sheet').classList.contains('open')&&/تفعيل التطبيق/.test(document.getElementById('shT').textContent))closeSheet();
+      toast('🎉 تم الدفع وتفعيل التطبيق حتى '+fmtDate(exp)+' — شكراً لك');
+      render();if(/الإعدادات|Settings/.test(document.getElementById('shT').textContent))settings();
+    }else if(manual)toast(j.pending?'⏳ لم يُؤكَّد الدفع بعد — انتظر قليلاً ثم حاول':'لم يصل أي دفع بعد');
+  }catch(e){if(manual)toast('تعذّر الاتصال — حاول بعد قليل')}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&LIC.payWait)setTimeout(()=>payCheck(),700)});
+setTimeout(()=>{if(LIC.payWait){payCheck();payWatch()}},2500);
 function licBanner(){
   const s=licState();
   if(s.st==='trial')return`<div class="card soft licb"><div class="row"><div><div class="nm">🎁 النسخة التجريبية</div><div class="mut">باقي ${s.left} ${s.left<=10?'أيام':'يوماً'} على انتهاء التجربة المجانية</div></div><button class="btn b-g" onclick="licSheet()">${PLAY?'⭐ اشترك':'🔑 تفعيل'}</button></div></div>`;
