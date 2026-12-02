@@ -1292,14 +1292,33 @@ function activationHtml(id){
 }
 /* ========== الدفع الإلكتروني (Dodo + PayPal) والتفعيل التلقائي ========== */
 const PAY_API='https://amlaki-api.waeldahshan.workers.dev',PAY_PRICE='50$';
+const CLIQ_ALIAS='ZAKERLEE',CLIQ_NAME='Wael Ahmad',CLIQ_PRICE='35 دينار';
 let payTimer=null,payBusy=false;
 function payHtml(){
   const w=LIC.payWait&&LIC.payWait.n===licReqN();
   return`<div class="card soft"><p class="nm">💳 اشترك الآن واحصل على التفعيل فوراً</p>
   <p><b>${PAY_PRICE}</b> لسنة كاملة — يتفعّل التطبيق تلقائياً بعد الدفع مباشرة.</p>
   <button class="btn b-g full big" onclick="payStart('dodo')">💳 الدفع بالبطاقة البنكية</button>
-  <button class="btn b-l full" onclick="payStart('paypal')">🅿️ الدفع عبر PayPal</button>
+  <button class="btn full big" style="background:#FFC439;color:#003087;border:0;margin-top:8px;font-weight:800" onclick="payStart('paypal')">الدفع عبر <b dir="ltr" style="font-style:italic;font-size:1.15em"><span style="color:#003087">Pay</span><span style="color:#0079C1">Pal</span></b></button>
+  <button class="btn full big" style="background:#5B2C83;color:#fff;border:0;margin-top:8px" onclick="cliqToggle()">🇯🇴 الدفع من داخل الأردن (CliQ)</button>
+  <div id="cliqBox" style="display:none;margin-top:10px;background:#fff;border:2px solid #5B2C83;border-radius:14px;padding:14px">
+    <p class="nm" style="margin-top:0">🇯🇴 الدفع عبر CliQ</p>
+    <p>المبلغ: <b>${CLIQ_PRICE}</b> لسنة كاملة</p>
+    <p style="margin-bottom:4px">حوّل إلى الاسم المستعار (Alias):</p>
+    <div class="code notr" dir="ltr" style="font-size:1.5em">${CLIQ_ALIAS}</div>
+    <p class="mut">باسم المستفيد: <b dir="ltr">${CLIQ_NAME}</b></p>
+    <button class="btn b-l full" onclick="cliqCopy()">📋 نسخ الاسم المستعار</button>
+    <p class="mut">يمكنك التحويل من أي بنك أو محفظة إلكترونية (أورنج موني، زين كاش، ...).</p>
+    <p><b>بعد التحويل:</b> أرسل صورة الحوالة عبر واتساب، ويصلك رمز التفعيل خلال وقت قصير.</p>
+    <button class="btn b-w full big" onclick="cliqSend()">💬 أرسل صورة الحوالة عبر واتساب</button>
+  </div>
   ${w?`<p class="mut" style="margin-top:8px">⏳ بانتظار تأكيد الدفع... إن أكملت الدفع اضغط:</p><button class="btn b-l full" onclick="payCheck(true)">🔄 تحقّق من الدفع الآن</button>`:''}</div>`;
+}
+function cliqToggle(){const b=document.getElementById('cliqBox');if(b)b.style.display=b.style.display==='none'?'block':'none';if(b&&b.style.display==='block')b.scrollIntoView({behavior:'smooth',block:'center'})}
+async function cliqCopy(){try{await navigator.clipboard.writeText(CLIQ_ALIAS);toast('تم نسخ الاسم المستعار ✅')}catch(e){toast('الاسم المستعار: '+CLIQ_ALIAS)}}
+function cliqSend(){
+  const msg=`السلام عليكم،\nحوّلت ${CLIQ_PRICE} عبر CliQ لتفعيل تطبيق «أملاكي» لمدة سنة.\nرمز جهازي: ${devFmt()}\nرقم الطلب: ${licReqN()}\n(أرفق صورة الحوالة)`;
+  openExt('https://wa.me/'+VENDOR+'?text='+encodeURIComponent(msg));
 }
 async function payStart(provider){
   if(payBusy)return;
