@@ -411,9 +411,11 @@ jobs:
 
               private void handlePurchases(List<Purchase> list, boolean fresh) {
                   boolean active = false, pending = false;
+                  String token = "";
                   for (Purchase p : list) {
                       if (p.getPurchaseState() == Purchase.PurchaseState.PURCHASED) {
                           active = true;
+                          token = p.getPurchaseToken();
                           if (!p.isAcknowledged()) {
                               bc.acknowledgePurchase(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(p.getPurchaseToken()).build(), r -> {
                               });
@@ -422,7 +424,7 @@ jobs:
                           pending = true;
                       }
                   }
-                  playJs("{\"active\":" + active + (fresh && active ? ",\"bought\":true" : "") + (pending && !active ? ",\"pending\":true" : "") + ",\"price\":" + js(price()) + "}");
+                  playJs("{\"active\":" + active + (fresh && active ? ",\"bought\":true" : "") + (pending && !active ? ",\"pending\":true" : "") + ",\"price\":" + js(price()) + (active ? ",\"token\":" + js(token) : "") + "}");
               }
 
               private void loadProduct(final Runnable then) {
