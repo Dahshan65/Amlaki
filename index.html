@@ -1251,6 +1251,7 @@ async function licVerify(code){
 function licState(){
   const t=licToday();
   if(PLAY){let rv=false;try{rv=CL&&CL.email==='review@dahshansoft.com'&&!!CL.uid}catch(e){}if(rv||playActive())return{st:'active',play:true};const left=TRIAL_DAYS-days(LIC.first,t);return left>0?{st:'trial',left}:{st:'expired',was:LIC.playHad?'sub':'trial'}}
+  if(acctActive())return{st:'active',acct:true,exp:LIC.acct.until,left:days(t,LIC.acct.until)};
   if(LIC.exp){if(LIC.exp==='L')return{st:'active',life:true};if(t<=LIC.exp)return{st:'active',exp:LIC.exp,left:days(t,LIC.exp)};return{st:'expired',was:'sub'}}
   const left=TRIAL_DAYS-days(LIC.first,t);
   return left>0?{st:'trial',left}:{st:'expired',was:'trial'};
@@ -1278,7 +1279,7 @@ function licCheck(){
   const s=licState();if(s.st!=='expired'){document.getElementById('lic').classList.remove('open');return}
   document.getElementById('licBody').innerHTML=`<div class="card warn"><div class="wic">⏳</div><p class="nm">${s.was==='trial'?`انتهت الفترة التجريبية (${TRIAL_DAYS} يوماً)`:'انتهى اشتراكك'}</p>
   <p>${PLAY?'لمتابعة استخدام التطبيق اشترك عبر Google Play.':'لمتابعة استخدام التطبيق فعّله برمز التفعيل.'} بياناتك محفوظة كما هي ولن تضيع.</p></div>
-  ${PLAY?playHtml():activationHtml('lic_code')}
+  ${PLAY?playHtml():acctHint()+activationHtml('lic_code')}
   <button class="btn b-l full" onclick="exportData()">⬇️ تصدير نسخة احتياطية من بياناتك</button>`;
   document.getElementById('lic').classList.add('open');
 }
@@ -1292,6 +1293,51 @@ function activationHtml(id){
 }
 /* ========== الدفع الإلكتروني (Dodo + PayPal) والتفعيل التلقائي ========== */
 const PAY_API='https://amlaki-api.waeldahshan.workers.dev',PAY_PRICE='50$';
+/* ========== اشتراك Google Play مربوط بالحساب السحابي (يعمل على الويب واللابتوب) ========== */
+function clU(){try{return CL||{}}catch(e){return{}}}
+function acctActive(){
+  const a=LIC.acct,c=clU();if(!a||!a.until||!c.uid||a.uid!==c.uid)return false;
+  const t=today();return t<=a.until&&days(a.chk||t,t)<=14;
+}
+let acctBusy=false;
+async function acctSync(){
+  if(acctBusy||!clU().uid||CL.need||!clReady())return;
+  acctBusy=true;const before=licState().st;
+  try{
+    const tok=await clToken();
+    const linkIt=PLAY&&LIC.playTok&&LIC.playLinked!==CL.uid;
+    const r=await fetch(PAY_API+(linkIt?'/api/play/link':'/api/play/status'),{method:linkIt?'POST':'GET',cache:'no-store',
+      headers:{'Authorization':'Bearer '+tok,'Content-Type':'application/json'},body:linkIt?JSON.stringify({token:LIC.playTok}):undefined});
+    const j=await r.json().catch(()=>({}));
+    if(linkIt){
+      if(r.ok)LIC.playLinked=CL.uid;
+      else if(r.status===409)toast('⚠️ اشتراك Google Play هذا مربوط بحساب سحابي آخر');
+    }
+    if(r.ok){
+      if(j.active&&j.paid_until)LIC.acct={uid:CL.uid,until:String(j.paid_until).slice(0,10),chk:today()};
+      else delete LIC.acct;
+      licSave();
+    }
+  }catch(e){}
+  acctBusy=false;
+  const after=licState().st;
+  if(after!==before){licCheck();render();if(after==='active'&&!PLAY)toast('🎉 تم تفعيل اشتراك Google Play على هذا الجهاز')}
+}
+function acctHint(){
+  if(clU().uid)return`<div class="card soft"><p class="nm">⭐ مشترك عبر Google Play؟</p><p class="mut">هذا الجهاز مربوط بالحساب <b dir="ltr">${esc(CL.email||'')}</b>، ولا يوجد عليه اشتراك فعّال. تأكد أنك ربطت تطبيق الهاتف بنفس الحساب من الإعدادات ← المزامنة السحابية.</p>
+    <button class="btn b-l full" onclick="acctSync().then(()=>{if(licState().st!=='active')toast('لم نجد اشتراكاً فعّالاً لهذا الحساب')})">🔄 تحقّق من اشتراكي مرة أخرى</button></div>`;
+  return`<div class="card soft"><p class="nm">⭐ اشتركت من تطبيق الهاتف (Google Play)؟</p><p class="mut">ادخل بنفس الحساب السحابي الذي ربطت به التطبيق على هاتفك، فيتفعّل اشتراكك هنا تلقائياً.</p>
+    <button class="btn b-g full" onclick="acctLoginForm()">☁️ الدخول بحسابي</button></div>`;
+}
+function acctLoginForm(){
+  document.getElementById('licBody').innerHTML=`<div class="card"><p class="nm">☁️ الدخول بحسابك السحابي</p>${cloudHtml(0)}</div>
+  <button class="btn b-l full" onclick="licCheck()">↩️ رجوع</button>`;
+}
+function acctPlayCard(){
+  if(clU().uid)return`<div class="card soft"><p class="nm">💻 استخدم اشتراكك على اللابتوب</p><p class="mut">اشتراكك مربوط بحسابك <b dir="ltr">${esc(CL.email||'')}</b>. افتح <b dir="ltr">amlaki.dahshansoft.com</b> على اللابتوب وادخل بنفس الحساب.</p></div>`;
+  return`<div class="card soft"><p class="nm">💻 تريد استخدام أملاكي على اللابتوب أيضاً؟</p><p class="mut">اربط التطبيق بحساب سحابي، ثم افتح <b dir="ltr">amlaki.dahshansoft.com</b> على اللابتوب وادخل بنفس الحساب، فيعمل اشتراكك هناك وتظهر نفس بياناتك.</p>
+    <button class="btn b-g full" onclick="cloudForm()">☁️ ربط بحساب سحابي</button></div>`;
+}
 const CLIQ_ALIAS='ZAKERLEE',CLIQ_NAME='Wael Ahmad',CLIQ_PRICE='35 دينار';
 let payTimer=null,payBusy=false;
 function payHtml(){
@@ -1372,6 +1418,7 @@ function licBanner(){
 function licStatusHtml(){
   const s=licState();
   if(s.play)return'<p><span class="tag t-g">✅ مشترك عبر Google Play</span></p>';
+  if(s.acct)return`<p><span class="tag t-g">✅ مشترك عبر Google Play حتى ${fmtDate(s.exp)}</span></p><p class="mut">مرتبط بحسابك <b dir="ltr">${esc(clU().email||'')}</b></p>`;
   return s.st==='trial'?`<p><span class="tag t-org">🎁 نسخة تجريبية — باقي ${s.left} يوم</span></p>`
     :s.st==='active'?`<p><span class="tag t-g">✅ ${s.life?'مفعّل مدى الحياة':'مفعّل حتى '+fmtDate(s.exp)}</span></p>`
     :'<p><span class="tag t-red">⛔ غير مفعّل</span></p>';
@@ -1398,7 +1445,7 @@ function playManage(){openExt('https://play.google.com/store/account/subscriptio
 window.onPlaySub=function(o){
   try{if(typeof o==='string')o=JSON.parse(o)}catch(e){o={}}
   PSUB={...PSUB,...o};
-  if(o.active===true){LIC.playOk=today();LIC.playHad=1;licSave()}
+  if(o.active===true){LIC.playOk=today();LIC.playHad=1;if(o.token&&o.token!==LIC.playTok){LIC.playTok=o.token;delete LIC.playLinked}licSave();acctSync()}
   else if(o.active===false&&!o.err){delete LIC.playOk;licSave()}
   if(o.bought)toast('🎉 تم الاشتراك — شكراً لك');
   else if(o.pending)toast('⏳ الدفع قيد المعالجة — سيُفعَّل الاشتراك تلقائياً عند اكتماله');
@@ -1411,7 +1458,7 @@ function playActive(){return PSUB.active===true||(PSUB.active!==false&&!!LIC.pla
 function playHtml(){
   const s=licState();
   if(s.st==='active')return`<div class="card soft"><p class="nm">✅ اشتراكك فعّال عبر Google Play</p><p class="mut">يتجدد تلقائياً، ويمكنك إدارته أو إلغاؤه من Google Play في أي وقت.</p>
-    <button class="btn b-l full" onclick="playManage()">⚙️ إدارة الاشتراك في Google Play</button></div>`;
+    <button class="btn b-l full" onclick="playManage()">⚙️ إدارة الاشتراك في Google Play</button></div>${acctPlayCard()}`;
   return`<div class="card soft"><p class="nm">⭐ الاشتراك السنوي في أملاكي</p>
     <p>كل المزايا بلا حدود: العقارات والعقود والسندات والتقارير المحاسبية والمزامنة السحابية.</p>
     ${PSUB.price?`<div class="code notr" style="font-size:1.4em">${esc(PSUB.price)} / سنة</div>`:''}
@@ -2553,7 +2600,7 @@ function nameOf(id){return id==='owner'?(D.settings.owner||''):((userBy(id)||{})
 function pwOf(id){return id==='owner'?D.settings.pw:(userBy(id)||{}).pw}
 const LB=()=>document.getElementById('lockBody');
 function lockOpen(){document.getElementById('lock').classList.add('open');document.getElementById('lock').scrollTop=0}
-function enterApp(){document.getElementById('lock').classList.remove('open');updateHeader();render();licCheck();setTimeout(()=>autoBackup(),2500);setTimeout(()=>clSync(),800);playQuery();setTimeout(()=>updCheck(),3000)}
+function enterApp(){document.getElementById('lock').classList.remove('open');updateHeader();render();licCheck();setTimeout(()=>autoBackup(),2500);setTimeout(()=>clSync(),800);setTimeout(()=>acctSync(),1500);playQuery();setTimeout(()=>updCheck(),3000)}
 /* ========== النسخ التلقائي اليومي (مجلد التنزيلات/Amlaki — لا يُمسح عند إلغاء التطبيق) ========== */
 const AUTO_NAME='amlaki-auto-backup.json';
 async function autoBackup(force){
@@ -2901,6 +2948,7 @@ async function cloudLogin(mode,fs){
     const j=await authCall(mode==='new'?'signUp':'signInWithPassword',{email:em,password:pw,returnSecureToken:true});
     const same=CL.uid===j.localId;
     CL={uid:j.localId,email:j.email,tok:j.idToken,rt:j.refreshToken,exp:Date.now()+(+j.expiresIn)*1000,ver:same?CL.ver:'',n:same?CL.n:0,dirty:same?CL.dirty:false};clSave();
+    setTimeout(()=>acctSync().then(()=>{if(document.getElementById('lic').classList.contains('open'))licCheck()}),300);
     const m=await clMeta();
     logA('ربط الحساب السحابي: '+em);
     if(fs){
@@ -2944,9 +2992,10 @@ async function cloudDelete(){
 function cloudOut(){
   if(!confirm('فصل هذا الجهاز عن الحساب السحابي؟\nتبقى البيانات الحالية على الجهاز، وتتوقف المزامنة.'))return;
   if(CL.dirty&&!confirm('توجد تغييرات لم تُرفع للسحابة بعد. فصل الجهاز على أي حال؟'))return;
-  logA('فصل الحساب السحابي: '+(CL.email||''));CL={};clSave();clSet('');settings();toast('تم فصل الجهاز');
+  logA('فصل الحساب السحابي: '+(CL.email||''));CL={};clSave();delete LIC.acct;delete LIC.playLinked;licSave();clSet('');settings();licCheck();toast('تم فصل الجهاز');
 }
-window.addEventListener('online',()=>clSync());
+window.addEventListener('online',()=>{clSync();acctSync()});
+setInterval(()=>{if(!document.hidden&&CL&&CL.uid)acctSync()},6*3600000);
 setInterval(()=>{if(!document.hidden)clSync()},90000);
 document.addEventListener('visibilitychange',()=>{if(clOn()&&(document.hidden?CL.dirty:true))clSync()});
 /* القفل الفوري عند الخروج من التطبيق أو إطفاء الشاشة */
