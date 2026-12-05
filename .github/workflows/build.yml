@@ -228,6 +228,8 @@ jobs:
               private BillingClient bc;
               private ProductDetails subPd;
               private static final String SUB_ID = "amlaki_yearly";
+              private static final String LIFE_ID = "amlaki_lifetime";
+              private ProductDetails lifePd;
 
               @Override
               protected void onCreate(Bundle state) {
@@ -382,6 +384,14 @@ jobs:
                   }
               }
 
+              private String lifePrice() {
+                  try {
+                      return lifePd.getOneTimePurchaseOfferDetails().getFormattedPrice();
+                  } catch (Exception e) {
+                      return "";
+                  }
+              }
+
               private void billing(final Runnable then) {
                   if (!BuildConfig.PLAY) return;
                   if (bc == null) {
@@ -410,12 +420,13 @@ jobs:
               }
 
               private void handlePurchases(List<Purchase> list, boolean fresh) {
-                  boolean active = false, pending = false;
+                  boolean active = false, pending = false, life = false;
                   String token = "";
                   for (Purchase p : list) {
                       if (p.getPurchaseState() == Purchase.PurchaseState.PURCHASED) {
                           active = true;
-                          token = p.getPurchaseToken();
+                          if (p.getProducts().contains(LIFE_ID)) life = true;
+                          else token = p.getPurchaseToken();
                           if (!p.isAcknowledged()) {
                               bc.acknowledgePurchase(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(p.getPurchaseToken()).build(), r -> {
                               });
@@ -424,7 +435,7 @@ jobs:
                           pending = true;
                       }
                   }
-                  playJs("{\"active\":" + active + (fresh && active ? ",\"bought\":true" : "") + (pending && !active ? ",\"pending\":true" : "") + ",\"price\":" + js(price()) + (active ? ",\"token\":" + js(token) : "") + "}");
+                  playJs("{\"active\":" + active + ",\"life\":" + life + (fresh && active ? ",\"bought\":true" : "") + (pending && !active ? ",\"pending\":true" : "") + ",\"price\":" + js(price()) + ",\"lifePrice\":" + js(lifePrice()) + (token.isEmpty() ? "" : ",\"token\":" + js(token)) + "}");
               }
 
               private void loadProduct(final Runnable then) {
@@ -437,14 +448,31 @@ jobs:
                   bc.queryProductDetailsAsync(q, (r, res) -> {
                       List<ProductDetails> l = res.getProductDetailsList();
                       if (l != null && !l.isEmpty()) subPd = l.get(0);
-                      runOnUiThread(then);
+                      QueryProductDetailsParams q2 = QueryProductDetailsParams.newBuilder()
+                              .setProductList(Collections.singletonList(QueryProductDetailsParams.Product.newBuilder()
+                                      .setProductId(LIFE_ID)
+                                      .setProductType(BillingClient.ProductType.INAPP)
+                                      .build()))
+                              .build();
+                      bc.queryProductDetailsAsync(q2, (r2, res2) -> {
+                          List<ProductDetails> l2 = res2.getProductDetailsList();
+                          if (l2 != null && !l2.isEmpty()) lifePd = l2.get(0);
+                          runOnUiThread(then);
+                      });
                   });
               }
 
               private void queryOwned() {
                   bc.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build(), (r, list) -> {
-                      if (r.getResponseCode() == BillingClient.BillingResponseCode.OK && list != null) handlePurchases(list, false);
-                      else playJs("{\"err\":\"silent\",\"offline\":true}");
+                      if (r.getResponseCode() != BillingClient.BillingResponseCode.OK || list == null) {
+                          playJs("{\"err\":\"silent\",\"offline\":true}");
+                          return;
+                      }
+                      final List<Purchase> all = new java.util.ArrayList<>(list);
+                      bc.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build(), (r2, list2) -> {
+                          if (r2.getResponseCode() == BillingClient.BillingResponseCode.OK && list2 != null) all.addAll(list2);
+                          handlePurchases(all, false);
+                      });
                   });
               }
 
@@ -458,6 +486,19 @@ jobs:
                           .setProductDetailsParamsList(Collections.singletonList(BillingFlowParams.ProductDetailsParams.newBuilder()
                                   .setProductDetails(subPd)
                                   .setOfferToken(tok)
+                                  .build()))
+                          .build();
+                  bc.launchBillingFlow(this, f);
+              }
+
+              private void playBuyLifeNow() {
+                  if (lifePd == null) {
+                      playJs("{\"err\":\"noproduct\"}");
+                      return;
+                  }
+                  BillingFlowParams f = BillingFlowParams.newBuilder()
+                          .setProductDetailsParamsList(Collections.singletonList(BillingFlowParams.ProductDetailsParams.newBuilder()
+                                  .setProductDetails(lifePd)
                                   .build()))
                           .build();
                   bc.launchBillingFlow(this, f);
@@ -586,6 +627,11 @@ jobs:
                   @JavascriptInterface
                   public void playBuy() {
                       runOnUiThread(() -> billing(() -> loadProduct(() -> playBuyNow())));
+                  }
+
+                  @JavascriptInterface
+                  public void playBuyLife() {
+                      runOnUiThread(() -> billing(() -> loadProduct(() -> playBuyLifeNow())));
                   }
 
                   @JavascriptInterface

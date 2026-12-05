@@ -1250,7 +1250,7 @@ async function licVerify(code){
 }
 function licState(){
   const t=licToday();
-  if(PLAY){let rv=false;try{rv=CL&&CL.email==='review@dahshansoft.com'&&!!CL.uid}catch(e){}if(rv||playActive())return{st:'active',play:true};const left=TRIAL_DAYS-days(LIC.first,t);return left>0?{st:'trial',left}:{st:'expired',was:LIC.playHad?'sub':'trial'}}
+  if(PLAY){let rv=false;try{rv=CL&&CL.email==='review@dahshansoft.com'&&!!CL.uid}catch(e){}if(rv||playActive())return{st:'active',play:true,life:!!LIC.playLife&&PSUB.life!==false};const left=TRIAL_DAYS-days(LIC.first,t);return left>0?{st:'trial',left}:{st:'expired',was:LIC.playHad?'sub':'trial'}}
   if(acctActive())return{st:'active',acct:true,exp:LIC.acct.until,left:days(t,LIC.acct.until)};
   if(LIC.exp){if(LIC.exp==='L')return{st:'active',life:true};if(t<=LIC.exp)return{st:'active',exp:LIC.exp,left:days(t,LIC.exp)};return{st:'expired',was:'sub'}}
   const left=TRIAL_DAYS-days(LIC.first,t);
@@ -1417,7 +1417,7 @@ function licBanner(){
 }
 function licStatusHtml(){
   const s=licState();
-  if(s.play)return'<p><span class="tag t-g">✅ مشترك عبر Google Play</span></p>';
+  if(s.play)return s.life?'<p><span class="tag t-g">✅ مفعّل مدى الحياة عبر Google Play</span></p>':'<p><span class="tag t-g">✅ مشترك عبر Google Play</span></p>';
   if(s.acct)return`<p><span class="tag t-g">✅ مشترك عبر Google Play حتى ${fmtDate(s.exp)}</span></p><p class="mut">مرتبط بحسابك <b dir="ltr">${esc(clU().email||'')}</b></p>`;
   return s.st==='trial'?`<p><span class="tag t-org">🎁 نسخة تجريبية — باقي ${s.left} يوم</span></p>`
     :s.st==='active'?`<p><span class="tag t-g">✅ ${s.life?'مفعّل مدى الحياة':'مفعّل حتى '+fmtDate(s.exp)}</span></p>`
@@ -1441,29 +1441,38 @@ var PLAY_SUB='amlaki_yearly',PLAY_PKG='com.dahshansoft.amlaki';
 var PSUB={};
 function playQuery(){if(PLAY)try{AndroidApp.playQuery()}catch(e){}}
 function playBuy(){if(!PLAY)return;toast('⏳ جارٍ فتح Google Play...');try{AndroidApp.playBuy()}catch(e){toast('تعذّر فتح Google Play')}}
+function playBuyLife(){if(!PLAY)return;toast('⏳ جارٍ فتح Google Play...');try{AndroidApp.playBuyLife()}catch(e){toast('حدّث التطبيق من Google Play أولاً لتتمكن من الشراء مدى الحياة')}}
 function playManage(){openExt('https://play.google.com/store/account/subscriptions?sku='+PLAY_SUB+'&package='+PLAY_PKG)}
 window.onPlaySub=function(o){
   try{if(typeof o==='string')o=JSON.parse(o)}catch(e){o={}}
   PSUB={...PSUB,...o};
+  if(o.life===true){LIC.playLife=1;LIC.playHad=1;licSave()}
+  else if(o.life===false&&!o.bought&&!o.err&&LIC.playLife){delete LIC.playLife;licSave()}
   if(o.active===true){LIC.playOk=today();LIC.playHad=1;if(o.token&&o.token!==LIC.playTok){LIC.playTok=o.token;delete LIC.playLinked}licSave();acctSync()}
   else if(o.active===false&&!o.err){delete LIC.playOk;licSave()}
-  if(o.bought)toast('🎉 تم الاشتراك — شكراً لك');
+  if(o.bought)toast(o.life?'🎉 تم تفعيل أملاكي مدى الحياة — شكراً لك':'🎉 تم الاشتراك — شكراً لك');
   else if(o.pending)toast('⏳ الدفع قيد المعالجة — سيُفعَّل الاشتراك تلقائياً عند اكتماله');
   else if(o.err&&o.err!=='silent')toast(o.err==='noproduct'?'الاشتراك غير متاح حالياً — حاول لاحقاً':o.offline?'تعذّر الاتصال بـ Google Play':'تعذّر إتمام الاشتراك');
   if(document.getElementById('lic').classList.contains('open')||licState().st==='expired')licCheck();
   if(document.getElementById('sheet').classList.contains('open')){const t=document.getElementById('shT').textContent;if(/الإعدادات|Settings/.test(t))settings();else if(/الاشتراك|Subscription/.test(t))licSheet()}
   render();
 };
-function playActive(){return PSUB.active===true||(PSUB.active!==false&&!!LIC.playOk&&days(LIC.playOk,today())<=7)}
+function playActive(){return PSUB.active===true||(PSUB.active!==false&&(!!LIC.playLife||(!!LIC.playOk&&days(LIC.playOk,today())<=7)))}
 function playHtml(){
   const s=licState();
+  if(s.st==='active'&&s.life)return`<div class="card soft"><p class="nm">✅ أملاكي مفعّل مدى الحياة</p><p class="mut">اشتريت التطبيق مرة واحدة عبر Google Play — لا تجديد ولا دفعات أخرى. إذا غيّرت هاتفك، ادخل بنفس حساب Google واضغط «استعادة مشترياتي».</p>
+    <button class="btn b-l full" onclick="playQuery();toast('⏳ جارٍ التحقق من مشترياتك...')">🔄 استعادة مشترياتي</button></div>${acctPlayCard()}`;
   if(s.st==='active')return`<div class="card soft"><p class="nm">✅ اشتراكك فعّال عبر Google Play</p><p class="mut">يتجدد تلقائياً، ويمكنك إدارته أو إلغاؤه من Google Play في أي وقت.</p>
     <button class="btn b-l full" onclick="playManage()">⚙️ إدارة الاشتراك في Google Play</button></div>${acctPlayCard()}`;
   return`<div class="card soft"><p class="nm">⭐ الاشتراك السنوي في أملاكي</p>
     <p>كل المزايا بلا حدود: العقارات والعقود والسندات والتقارير المحاسبية والمزامنة السحابية.</p>
     ${PSUB.price?`<div class="code notr" style="font-size:1.4em">${esc(PSUB.price)} / سنة</div>`:''}
-    <button class="btn b-g full big" onclick="playBuy()">⭐ اشترك عبر Google Play</button>
-    <button class="btn b-l full" onclick="playQuery();toast('⏳ جارٍ التحقق من اشتراكك...')">🔄 استعادة اشتراكي</button>
+    <button class="btn b-g full big" onclick="playBuy()">⭐ اشترك عبر Google Play</button></div>
+    <div class="card soft"><p class="nm">♾️ اشترِ مرة واحدة — مدى الحياة</p>
+    <p>ادفع مرة واحدة فقط واستخدم أملاكي بكل مزاياه للأبد، بدون تجديد سنوي.</p>
+    ${PSUB.lifePrice?`<div class="code notr" style="font-size:1.4em">${esc(PSUB.lifePrice)} — مرة واحدة</div>`:''}
+    <button class="btn b-g full big" onclick="playBuyLife()">♾️ اشترِ مدى الحياة</button></div>
+    <div class="card soft"><button class="btn b-l full" onclick="playQuery();toast('⏳ جارٍ التحقق من مشترياتك...')">🔄 استعادة اشتراكي أو مشترياتي</button>
     <p class="mut">الدفع والتجديد والإلغاء تتم بالكامل عبر Google Play.</p></div>`;
 }
 /* ========== نسخة الويب (آيفون وغيره) ========== */
