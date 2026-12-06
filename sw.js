@@ -13,6 +13,8 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  // صفحة التعريف /start/ لا علاقة لها بالتطبيق: لا تُخزَّن مكان صفحة التطبيق
+  if (new URL(req.url).pathname.startsWith('/start')) return;
   const isPage = req.mode === 'navigate' || req.url.endsWith('/') || req.url.endsWith('index.html');
   if (isPage) {
     // الصفحة: من الإنترنت أولاً (لتصل التحديثات)، وإن لم يوجد إنترنت فمن النسخة المحفوظة
